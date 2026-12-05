@@ -6,6 +6,7 @@ from json import dumps
 from time import monotonic
 from hmac import compare_digest
 from functools import wraps
+from pathlib import Path
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from dataclasses import dataclass, field
@@ -218,6 +219,19 @@ def _mcp_tool(tool: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[An
     return wrapped
 
 
+def _confine_state_path(path: str) -> Path:
+    """Resolve a browser state file path inside the server's working directory.
+
+    The state tools document the path as relative to the working directory, so
+    absolute paths and ``..`` segments that resolve outside it are rejected.
+    """
+    working_directory = Path.cwd().resolve()
+    resolved = (working_directory / path).resolve()
+    if not resolved.is_relative_to(working_directory):
+        raise ValueError(f"State file path escapes the working directory: {path}")
+    return resolved
+
+
 async def _stop_screencast(page: Any) -> None:
     with CancelScope(shield=True):
         stopped = create_task(page.screencast.stop())
@@ -353,7 +367,7 @@ class ScraplingMCPServer:
         ],
     ) -> str:
         """Save browser cookies, local storage and IndexedDB as Playwright-compatible JSON. Excludes sessionStorage."""
-        await self._get_session(session_id, ["stealthy"]).session.save_state(path)
+        await self._get_session(session_id, ["stealthy"]).session.save_state(_confine_state_path(path))
         return "State saved."
 
     async def browser_load_state(
@@ -366,7 +380,7 @@ class ScraplingMCPServer:
         """Replace browser cookies, local storage and IndexedDB from a Playwright-compatible JSON file.
 
         Leaves sessionStorage and open tabs unchanged. Fetch or reload pages to use the restored login."""
-        await self._get_session(session_id, ["stealthy"]).session.load_state(path)
+        await self._get_session(session_id, ["stealthy"]).session.load_state(_confine_state_path(path))
         return "State loaded."
 
     async def open_request_session(
