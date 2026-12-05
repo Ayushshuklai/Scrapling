@@ -83,11 +83,51 @@ async def test_browser_state_requires_live_browser(operation: str, kind: str, me
     session.load_state.assert_not_awaited()
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["save", "load"])
+@pytest.mark.parametrize(
+    "path",
+    ["../outside.json", "nested/../../outside.json", "/etc/outside.json"],
+)
+async def test_browser_state_rejects_paths_escaping_working_directory(
+    operation: str, path: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    server = ScraplingMCPServer()
+    session = SimpleNamespace(_is_alive=True, save_state=AsyncMock(), load_state=AsyncMock())
+    server._sessions["browser"] = _SessionEntry(session, "stealthy")
+    async with Client(server._build_server("127.0.0.1", 8000)) as client:
+        result = await client.call_tool(f"browser_{operation}_state", {"session_id": "browser", "path": path})
+    assert result.is_error and result.structured_content is None
+    assert isinstance(result.content[0], TextContent) and "escapes the working directory" in result.content[0].text
+    session.save_state.assert_not_awaited()
+    session.load_state.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["save", "load"])
+async def test_browser_state_resolves_paths_inside_working_directory(
+    operation: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    server = ScraplingMCPServer()
+    session = SimpleNamespace(_is_alive=True, save_state=AsyncMock(), load_state=AsyncMock())
+    server._sessions["browser"] = _SessionEntry(session, "stealthy")
+    async with Client(server._build_server("127.0.0.1", 8000)) as client:
+        result = await client.call_tool(
+            f"browser_{operation}_state", {"session_id": "browser", "path": "nested/../state.json"}
+        )
+    assert not result.is_error
+    mock = session.save_state if operation == "save" else session.load_state
+    mock.assert_awaited_once_with((tmp_path / "state.json").resolve())
+
+
 @pytest.mark.browser
 @pytest.mark.asyncio
-async def test_browser_state_live_round_trip(tmp_path: Path) -> None:
+async def test_browser_state_live_round_trip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
     path, native_path = tmp_path / "state.json", tmp_path / "native.json"
-    arguments = {"session_id": "browser", "path": str(path)}
+    arguments = {"session_id": "browser", "path": "state.json"}
     fetch = {"session_id": "browser", "url": URL, "google_search": False}
     async with _browser() as (client, source):
         assert source.page_pool.pages_count == 0
@@ -110,7 +150,7 @@ async def test_browser_state_live_round_trip(tmp_path: Path) -> None:
         await page.evaluate(WRITE_STATE, "changed")
         changed = await page.evaluate(READ_STATE)
         assert changed["indexedDB"]["value"] == "changed" and changed["databases"] == ["auth", "stale"]
-        _status(await client.call_tool("browser_load_state", {**arguments, "path": str(native_path)}), "State loaded.")
+        _status(await client.call_tool("browser_load_state", {**arguments, "path": "native.json"}), "State loaded.")
         assert restored.page_pool.pages == [page_info] and page_info.state == "ready"
         assert page.url == URL and not page.is_closed()
         assert await page.evaluate("sessionStorage.getItem('temporary')") == "changed"
@@ -121,19 +161,20 @@ async def test_browser_state_live_round_trip(tmp_path: Path) -> None:
 
 @pytest.mark.browser
 @pytest.mark.asyncio
-async def test_browser_state_live_file_errors(tmp_path: Path) -> None:
+async def test_browser_state_live_file_errors(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
     invalid = tmp_path / "invalid.json"
     invalid.write_text("{")
     cases = [
-        ("load", tmp_path / "missing.json", strerror(ENOENT)),
-        ("load", invalid, "Expecting property name enclosed in double quotes"),
-        ("save", tmp_path / "missing" / "state.json", strerror(ENOENT)),
-        ("save", tmp_path, strerror(EISDIR)),
+        ("load", "missing.json", strerror(ENOENT)),
+        ("load", "invalid.json", "Expecting property name enclosed in double quotes"),
+        ("save", "missing/state.json", strerror(ENOENT)),
+        ("save", ".", strerror(EISDIR)),
     ]
     async with _browser() as (client, session):
         await session.context.add_cookies([{"name": "kept", "value": "private-token", "url": URL}])
         for operation, path, message in cases:
-            result = await client.call_tool(f"browser_{operation}_state", {"session_id": "browser", "path": str(path)})
+            result = await client.call_tool(f"browser_{operation}_state", {"session_id": "browser", "path": path})
             assert result.is_error and result.structured_content is None
             assert len(result.content) == 1 and isinstance(result.content[0], TextContent)
             assert message in result.content[0].text and "private-token" not in result.content[0].text
