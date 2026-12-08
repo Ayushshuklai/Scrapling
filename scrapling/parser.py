@@ -754,11 +754,13 @@ class Selector(SelectorsGeneration):
             if isinstance(arg, str):
                 tags.add(arg)
 
-            elif type(arg) in (list, tuple, set):
-                arg = cast(Iterable, arg)  # Type narrowing for type checkers like pyright
+            elif isinstance(arg, Iterable) and not isinstance(arg, dict):
+                # Materialize first so one-shot iterables (generators, iterators, dict views, ...)
+                # survive both passes below instead of being consumed by the validation pass
+                arg = list(arg)
                 if not all(map(lambda x: isinstance(x, str), arg)):
                     raise TypeError("Nested Iterables are not accepted, only iterables of tag names are accepted")
-                tags.update(set(arg))
+                tags.update(arg)
 
             elif isinstance(arg, dict):
                 if not all([(isinstance(k, str) and isinstance(v, str)) for k, v in arg.items()]):
