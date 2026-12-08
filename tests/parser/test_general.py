@@ -175,6 +175,48 @@ class TestFindByClass:
         assert blank_class.find_all("div", class_="   ") == []
 
 
+class TestFindAllIterableTags:
+    """find_all documents accepting any iterable of tag names, not only list/tuple/set"""
+
+    html = "<h1>Books</h1><p>In stock</p><h3>Book title</h3>"
+    fields = {"h1": "category", "h3": "book"}
+    expected = ["Books", "Book title"]
+
+    def texts(self, page, arg):
+        return [node.text for node in page.find_all(arg)]
+
+    def test_find_all_accepts_list_and_tuple_controls(self):
+        page = Selector(self.html)
+        assert self.texts(page, list(self.fields)) == self.expected
+        assert self.texts(page, tuple(self.fields)) == self.expected
+
+    def test_find_all_accepts_set(self):
+        page = Selector(self.html)
+        assert self.texts(page, set(self.fields)) == self.expected
+
+    def test_find_all_accepts_dict_keys_view(self):
+        page = Selector(self.html)
+        assert self.texts(page, self.fields.keys()) == self.expected
+
+    def test_find_all_accepts_iterator(self):
+        page = Selector(self.html)
+        assert self.texts(page, iter(self.fields)) == self.expected
+
+    def test_find_all_accepts_generator_without_losing_elements(self):
+        """A one-shot generator must give complete results, not be half-consumed by validation"""
+        page = Selector(self.html)
+        assert self.texts(page, (tag for tag in self.fields)) == self.expected
+
+    def test_find_all_rejects_iterator_of_non_strings(self):
+        page = Selector(self.html)
+        with pytest.raises(TypeError):
+            page.find_all(iter([1, 2]))
+
+    def test_find_accepts_iterator(self):
+        page = Selector(self.html)
+        assert page.find(iter(self.fields)).text == "Books"
+
+
 class TestFindByEscapedAttributes:
     def test_find_all_matches_values_needing_css_escapes(self):
         """Quotes and line breaks can't appear literally inside a CSS string, so they have to be escaped"""
