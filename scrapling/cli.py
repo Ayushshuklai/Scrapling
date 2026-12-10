@@ -57,7 +57,11 @@ def __Request_and_Save(
     if ai_targeted:
         kwargs["block_ads"] = True
     response = fetcher_func(url, **kwargs)
-    Convertor.write_content_to_file(response, str(output_path), css_selector, main_content_only=ai_targeted)
+    try:
+        Convertor.write_content_to_file(response, str(output_path), css_selector, main_content_only=ai_targeted)
+    except ValueError as e:
+        # Turn a failed save (e.g. a selector that matched nothing) into a clean CLI error instead of a traceback
+        raise UsageError(str(e)) from e
     log.info(f"Content successfully saved to '{output_path}'")
 
 
