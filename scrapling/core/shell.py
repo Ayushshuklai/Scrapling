@@ -716,6 +716,8 @@ class Convertor:
         elif not filename.endswith((".md", ".html", ".txt")):
             raise ValueError("Unknown file type: filename must end with '.md', '.html', or '.txt'")
         else:
+            if css_selector and not page.css(css_selector):
+                raise ValueError(f"CSS selector '{css_selector}' matched no elements in the page")
             extension = filename.split(".")[-1]
             content = cls._extract_content(
                 page,
