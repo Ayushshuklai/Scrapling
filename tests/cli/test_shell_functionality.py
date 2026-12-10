@@ -214,6 +214,23 @@ class TestConvertor:
         Convertor.write_content_to_file(page, str(txt_file))
         assert txt_file.exists()
 
+    def test_write_to_file_no_match_selector_raises(self, sample_html, tmp_path):
+        """A css_selector that matches nothing must fail instead of writing an empty file"""
+        page = Selector(sample_html)
+
+        out_file = tmp_path / "output.md"
+        with pytest.raises(ValueError, match="matched no elements"):
+            Convertor.write_content_to_file(page, str(out_file), css_selector=".does-not-exist")
+        assert not out_file.exists()
+
+    def test_write_to_file_with_matching_selector(self, sample_html, tmp_path):
+        """A css_selector that matches still writes the selected content"""
+        page = Selector(sample_html)
+
+        out_file = tmp_path / "output.txt"
+        Convertor.write_content_to_file(page, str(out_file), css_selector=".content")
+        assert "Some text content" in out_file.read_text(encoding="utf-8")
+
     @pytest.mark.parametrize("encoding", ["iso-8859-1", "windows-1252"])
     @pytest.mark.parametrize("extension", ["md", "txt"])
     def test_write_text_outputs_as_utf8(self, encoding, extension, tmp_path):
